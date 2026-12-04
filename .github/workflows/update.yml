@@ -2,8 +2,8 @@ name: Update surf forecast
 
 on:
   schedule:
-    - cron: "17 */3 * * *"   # every 3 hours
-  workflow_dispatch:          # lets you run it by hand from the Actions tab
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
