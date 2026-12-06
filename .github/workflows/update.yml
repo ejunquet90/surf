@@ -26,6 +26,9 @@ jobs:
           python-version: "3.12"
       - run: pip install pillow
       - run: python render.py
+      - name: Live conditions
+        run: python render_live.py
+        continue-on-error: true
       - run: cp index.html site/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
