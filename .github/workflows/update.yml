@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "17 */3 * * *"
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Re-make the surf forecast even if it's recent"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,7 +30,19 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pillow
-      - run: python render.py
+      - name: Keep the last published pictures (used if a step below can't update them)
+        run: |
+          mkdir -p site
+          BASE="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
+          for f in forecast.png forecast-landscape.png summary.json live.png; do
+            curl -sf -o "site/$f" "$BASE/$f" || rm -f "site/$f"
+          done
+          ls -la site
+      - name: Surf forecast
+        run: python render.py
+        continue-on-error: true
+        env:
+          FORCE: ${{ github.event.inputs.force || (github.event_name == 'schedule' && 'true') || 'false' }}
       - name: Live conditions
         run: python render_live.py
         continue-on-error: true
