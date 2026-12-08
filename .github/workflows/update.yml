@@ -34,7 +34,7 @@ jobs:
         run: |
           mkdir -p site
           BASE="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
-          for f in forecast.png forecast-landscape.png summary.json live.png; do
+          for f in forecast.png forecast-landscape.png summary.json live.png live.json; do
             curl -sf -o "site/$f" "$BASE/$f" || rm -f "site/$f"
           done
           ls -la site
