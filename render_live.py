@@ -411,50 +411,66 @@ def flow_arrow(frm):
 
 def short_hm(t): return hm(t).replace(":00", "").replace(" AM", "a").replace(" PM", "p")
 
+WATCH_MAX = 16   # characters per line; fits one line on the watch with room to spare
+
+def squeeze(line, max_len=WATCH_MAX):
+    """Make sure a line fits: drop optional spaces first, then trim with an ellipsis."""
+    if len(line) <= max_len: return line
+    for a, b in ((" g", "g"), (" ↑", "↑"), (" ↓", "↓"), (" →", "→"), (" ←", "←"), (" ↗", "↗"), (" ↘", "↘"), (" ↙", "↙"), (" ↖", "↖")):
+        line = line.replace(a, b)
+        if len(line) <= max_len: return line
+    return line[:max_len - 1] + "…"
+
 def build_text(D, now):
-    """Compact text version for the Apple Watch Shortcut (live.json)."""
-    L = [f"Live · {hm(now)}"]
+    """Compact text for the Apple Watch Shortcut (live.json). Every line is at most WATCH_MAX characters."""
+    L = [f"Live {short_hm(now)}"]
     u, b65, b91, model = D["usgs"], D["b44065"], D["b44091"], D["model"]
-    rows = [("Sandy Hook", D["sh_wind"]), ("Keansburg", u.get("keansburg")), ("Perth Amboy", u.get("perth")),
-            ("Belmar", u.get("belmar")), ("Barnegat", u.get("barnegat")),
-            ("NY buoy", {"t": b65.get("t_wind"), "mph": b65.get("mph"), "dir": b65.get("dir"), "gust": b65.get("gust")}
+    rows = [("Hook", D["sh_wind"]), ("Kbrg", u.get("keansburg")), ("PAmb", u.get("perth")),
+            ("Blmr", u.get("belmar")), ("Brng", u.get("barnegat")),
+            ("Buoy", {"t": b65.get("t_wind"), "mph": b65.get("mph"), "dir": b65.get("dir"), "gust": b65.get("gust")}
              if b65.get("mph") is not None else None)]
     ref = D["sh_wind"]
     for name, r in rows:
-        if not r or r.get("mph") is None or r.get("t") is None or (now - r["t"]) > timedelta(hours=2):
-            if name == "Belmar" and model:
-                L.append(f"Belmar ~{round(model['mph'])} {compass(model['dir'])} {flow_arrow(model['dir'])} g{round(model['gust'])} (model)")
+        live = r and r.get("mph") is not None and r.get("t") is not None and (now - r["t"]) <= timedelta(hours=2)
+        if not live:
+            if name == "Blmr" and model:
+                L.append(squeeze(f"Blmr ~{round(model['mph'])} {compass(model['dir'])}{flow_arrow(model['dir'])} g{round(model['gust'])}"))
             else:
-                L.append(f"{name}: no data")
+                L.append(f"{name} no data")
             continue
-        dtxt = f"{compass(r.get('dir'))} {flow_arrow(r.get('dir'))}".strip()
-        if (name == "Keansburg" and r.get("dir") is not None and ref and ref.get("dir") is not None
-                and ang_diff(r["dir"], ref["dir"]) > 100):
-            dtxt += "?"
+        flag = "?" if (name == "Kbrg" and r.get("dir") is not None and ref and ref.get("dir") is not None
+                       and ang_diff(r["dir"], ref["dir"]) > 100) else ""
         g = f" g{round(r['gust'])}" if r.get("gust") is not None else ""
-        extra = f" (model {round(model['mph'])})" if name == "Belmar" and model else ""
-        L.append(f"{name} {round(r['mph'])} {dtxt}{g}{extra}")
-    w = []
-    for name, b in (("NY buoy", b65), ("Barnegat buoy", b91)):
+        L.append(squeeze(f"{name} {round(r['mph'])} {compass(r.get('dir'))}{flow_arrow(r.get('dir'))}{flag}{g}"))
+        if name == "Blmr" and model:
+            L.append(f"  model {round(model['mph'])}")
+    L.append("Waves")
+    for name, b in (("NY", b65), ("Brng", b91)):
         if b.get("wave_ft") is not None:
-            per = f" @ {round(b['period'])}s" if b.get("period") else ""
-            dr = f" {compass(b.get('wave_dir'))} {flow_arrow(b.get('wave_dir'))}" if b.get("wave_dir") is not None else ""
-            w.append(f"{name} {b['wave_ft']:.1f}ft{per}{dr}")
-    if model: w.append(f"Belmar beach {model['breaking_ft']:.1f}ft")
-    if w: L.append("Waves:"); L.extend("  " + x for x in w)
+            per = f" {round(b['period'])}s" if b.get("period") else ""
+            dr = f" {compass(b.get('wave_dir'))}{flow_arrow(b.get('wave_dir'))}" if b.get("wave_dir") is not None else ""
+            ft = f"{b['wave_ft']:.0f}" if b["wave_ft"] >= 10 else f"{b['wave_ft']:.1f}"
+            L.append(squeeze(f"{name} {ft}'{per}{dr}"))
+        else:
+            L.append(f"{name} no data")
+    if model: L.append(squeeze(f"Blmr {model['breaking_ft']:.1f}' brk"))
     lv = D.get("level")
     if lv and lv.get("ft") is not None:
         tr = lv.get("trend")
         arrow = "" if tr is None else ("↑" if tr > 0.05 else "↓" if tr < -0.05 else "→")
-        L.append(f"Tide {lv['ft']:.1f}ft {arrow} (Sandy Hook gauge)".replace("  ", " "))
+        L.append(squeeze(f"Tide {lv['ft']:.1f}' {arrow}".strip()))
     else:
-        L.append("Tide: no data")
+        L.append("Tide no data")
     water = b65.get("water_f") or b91.get("water_f"); air = (D["air"] or {}).get("f")
     if water or air:
-        L.append(" · ".join(x for x in ((f"Water {round(water)}°" if water else ""), (f"Air {round(air)}°" if air else "")) if x))
-    call = (D["call"] or {}).get("call")
-    if call:
-        L.append(("Tomorrow: " if (D["call"] or {}).get("call_day") == "tomorrow" else "Next: ") + call.replace("Surf / prone", "Surf"))
+        L.append(squeeze(" ".join(x for x in ((f"H2O {round(water)}°" if water else ""), (f"Air {round(air)}°" if air else "")) if x)))
+    c = (D["call"] or {}).get("call")
+    if c:
+        for a2, b2 in (("Nothing firing today", "quiet"), ("NUKING — ", "NUKE "), ("Surf / prone", "Surf"), ("Sandy Hook Bay", "SH Bay"), ("Downwind", "DW"),
+                       ("Belmar", "Blmr"), (" ft", "'"), ("ride N", "→N"), ("ride S", "→S")):
+            c = c.replace(a2, b2)
+        L.append("Tomorrow:" if (D["call"] or {}).get("call_day") == "tomorrow" else "Next session:")
+        L.append(squeeze(" ".join(c.split())))
     return L
 
 def main():
