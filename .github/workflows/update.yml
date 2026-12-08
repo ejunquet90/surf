@@ -15,21 +15,24 @@ permissions:
   pages: write
   id-token: write
 
+# Let a running update finish instead of killing it halfway through a deploy.
+# A newer trigger waits its turn.
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
       - run: pip install pillow
+
       - name: Keep the last published pictures (used if a step below can't update them)
         run: |
           mkdir -p site
@@ -38,17 +41,35 @@ jobs:
             curl -sf -o "site/$f" "$BASE/$f" || rm -f "site/$f"
           done
           ls -la site
+
       - name: Surf forecast
         run: python render.py
         continue-on-error: true
         env:
           FORCE: ${{ github.event.inputs.force || (github.event_name == 'schedule' && 'true') || 'false' }}
+
       - name: Live conditions
         run: python render_live.py
         continue-on-error: true
+
       - run: cp index.html site/
+
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+
+      - name: Package the site
+        uses: actions/upload-pages-artifact@v3
         with:
           path: site
-      - uses: actions/deploy-pages@v4
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages
