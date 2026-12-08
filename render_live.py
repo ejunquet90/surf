@@ -445,12 +445,14 @@ def build_text(D, now):
         if name == "Blmr" and model:
             L.append(f"  model {round(model['mph'])}")
     L.append("Waves")
-    for name, b in (("NY", b65), ("Brng", b91)):
+    for name, b in (("NY", b65), ("BB", b91)):      # BB = Barnegat buoy (2 letters so the direction fits)
         if b.get("wave_ft") is not None:
             per = f" {round(b['period'])}s" if b.get("period") else ""
             dr = f" {compass(b.get('wave_dir'))}{flow_arrow(b.get('wave_dir'))}" if b.get("wave_dir") is not None else ""
             ft = f"{b['wave_ft']:.0f}" if b["wave_ft"] >= 10 else f"{b['wave_ft']:.1f}"
-            L.append(squeeze(f"{name} {ft}'{per}{dr}"))
+            line = f"{name} {ft}'{per}{dr}"
+            if len(line) > WATCH_MAX: line = f"{name} {ft}'{per.strip()}{dr}"   # drop a space before cutting anything
+            L.append(squeeze(line))
         else:
             L.append(f"{name} no data")
     if model: L.append(squeeze(f"Blmr {model['breaking_ft']:.1f}' brk"))
